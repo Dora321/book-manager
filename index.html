@@ -1,0 +1,314 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>图书管理系统 - 安全增强版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #1a202c; color: #e2e8f0; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* 模拟禁用状态的遮罩 */
+        #lockoutOverlay {
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 50;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <!-- Lockout Overlay (模拟 time.sleep) -->
+    <div id="lockoutOverlay" class="fixed inset-0 hidden flex flex-col items-center justify-center text-center">
+        <div class="text-6xl mb-4">🚫</div>
+        <h2 class="text-3xl font-bold text-red-500 mb-2">系统已禁用</h2>
+        <p class="text-gray-400 text-lg">机会用光，请等待...</p>
+        <div class="text-5xl font-mono font-bold text-white mt-6" id="countdownDisplay">00:00</div>
+        <p class="mt-4 text-sm text-gray-600">下次禁用时间将翻倍至: <span id="nextPenalty"></span>秒</p>
+    </div>
+
+    <div class="w-full max-w-md bg-gray-800 rounded-xl shadow-2xl overflow-hidden border border-gray-700">
+        
+        <!-- Header -->
+        <div class="bg-gray-900 p-6 border-b border-gray-700">
+            <h1 class="text-xl font-bold text-white">📖 图书管理终端</h1>
+            <div class="mt-2 text-xs text-gray-500 font-mono">
+                当前书单: <span id="booksArray">[]</span>
+            </div>
+        </div>
+
+        <!-- Content Area -->
+        <div class="p-6 min-h-[300px]">
+            
+            <!-- 1. Main Menu -->
+            <div id="menuSection" class="fade-in space-y-4">
+                <p class="text-gray-400 mb-4">.......................................</p>
+                <button onclick="goToSearch()" class="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 rounded text-white font-bold transition text-left flex justify-between">
+                    <span>1. 查书</span>
+                    <span>🔍</span>
+                </button>
+                <button onclick="goToLogin()" class="w-full py-3 px-4 bg-gray-700 hover:bg-gray-600 rounded text-white font-bold transition text-left flex justify-between">
+                    <span>2. 进入管理员模式</span>
+                    <span>🔐</span>
+                </button>
+            </div>
+
+            <!-- 2. Search Section -->
+            <div id="searchSection" class="hidden fade-in">
+                <h2 class="text-lg text-blue-400 font-bold mb-4">查书模式</h2>
+                <input type="text" id="searchInput" placeholder="请输入要查的书名" class="w-full bg-gray-700 text-white border border-gray-600 rounded p-2 mb-3 focus:outline-none focus:border-blue-500">
+                <div class="flex gap-2">
+                    <button onclick="performSearch()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded">查询</button>
+                    <button onclick="goHome()" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded">返回</button>
+                </div>
+                <div id="searchMsg" class="mt-4 p-2 rounded text-center hidden"></div>
+            </div>
+
+            <!-- 3. Login Section -->
+            <div id="loginSection" class="hidden fade-in">
+                <h2 class="text-lg text-red-400 font-bold mb-2">管理员登录</h2>
+                <p class="text-sm text-gray-500 mb-4">请输入密码（6位数）</p>
+                
+                <input type="password" id="pwdInput" placeholder="Password" class="w-full bg-gray-700 text-white border border-gray-600 rounded p-2 mb-3 focus:outline-none focus:border-red-500">
+                
+                <!-- Hint Area -->
+                <div id="hintBox" class="hidden mb-3 p-2 bg-yellow-900/30 border border-yellow-700 rounded text-yellow-500 text-xs">
+                    提示词：who is your dad 0?
+                </div>
+
+                <div class="flex gap-2">
+                    <button onclick="checkPassword()" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-2 rounded">确认</button>
+                    <button onclick="goHome()" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded">返回</button>
+                </div>
+                <p id="loginError" class="mt-3 text-sm text-red-400 text-center min-h-[20px]"></p>
+            </div>
+
+            <!-- 4. Admin Dashboard -->
+            <div id="adminSection" class="hidden fade-in">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg text-green-400 font-bold">管理员操作</h2>
+                    <button onclick="goHome()" class="text-xs bg-gray-700 px-2 py-1 rounded hover:bg-gray-600">退出</button>
+                </div>
+                
+                <div class="space-y-3">
+                    <!-- Edit -->
+                    <div class="bg-gray-700/50 p-3 rounded border border-gray-600">
+                        <label class="text-xs text-gray-400">1. 更改</label>
+                        <div class="flex gap-2 mt-1">
+                            <input id="editOld" placeholder="原书名" class="w-1/3 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
+                            <input id="editNew" placeholder="新书名" class="w-1/3 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
+                            <button onclick="doAdmin(1)" class="flex-1 bg-green-600 text-xs rounded hover:bg-green-700">确认更改</button>
+                        </div>
+                    </div>
+
+                    <!-- Add -->
+                    <div class="bg-gray-700/50 p-3 rounded border border-gray-600">
+                        <label class="text-xs text-gray-400">2. 增加</label>
+                        <div class="flex gap-2 mt-1">
+                            <input id="addName" placeholder="书名" class="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
+                            <button onclick="doAdmin(2)" class="w-16 bg-blue-600 text-xs rounded hover:bg-blue-700">添加</button>
+                        </div>
+                    </div>
+
+                    <!-- Delete -->
+                    <div class="bg-gray-700/50 p-3 rounded border border-gray-600">
+                        <label class="text-xs text-gray-400">3. 删减</label>
+                        <div class="flex gap-2 mt-1">
+                            <input id="delName" placeholder="书名" class="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-sm">
+                            <button onclick="doAdmin(3)" class="w-16 bg-red-600 text-xs rounded hover:bg-red-700">删除</button>
+                        </div>
+                    </div>
+                </div>
+                <p id="adminMsg" class="mt-3 text-center text-sm font-bold text-yellow-400 min-h-[20px]"></p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Python 逻辑变量
+        let books = [];
+        let dad = 10; // 初始惩罚时间 10秒
+        const CORRECT_PWD = '540880';
+        let attempts = 3;
+        
+        // DOM 引用
+        const elBooks = document.getElementById('booksArray');
+        const sections = {
+            menu: document.getElementById('menuSection'),
+            search: document.getElementById('searchSection'),
+            login: document.getElementById('loginSection'),
+            admin: document.getElementById('adminSection')
+        };
+
+        // 页面切换辅助函数
+        function showSection(name) {
+            Object.values(sections).forEach(el => el.classList.add('hidden'));
+            sections[name].classList.remove('hidden');
+            // 清理输入框和消息
+            document.querySelectorAll('input').forEach(i => i.value = '');
+            document.getElementById('searchMsg').classList.add('hidden');
+            document.getElementById('loginError').textContent = '';
+            document.getElementById('hintBox').classList.add('hidden');
+            document.getElementById('adminMsg').textContent = '';
+            
+            // 刷新书单显示
+            elBooks.textContent = JSON.stringify(books);
+        }
+
+        function goHome() { showSection('menu'); }
+        function goToSearch() { showSection('search'); }
+        
+        function goToLogin() { 
+            attempts = 3; // 每次进入重置机会? 原代码逻辑似乎是 while 循环在里面，这里我们重置UI层面的计数，但在锁定期间无法进入
+            showSection('login'); 
+        }
+
+        // 1. 查书逻辑
+        function performSearch() {
+            const ss = document.getElementById('searchInput').value;
+            const msg = document.getElementById('searchMsg');
+            msg.classList.remove('hidden');
+            
+            if (books.includes(ss)) {
+                msg.textContent = '✅ 有这本书';
+                msg.className = "mt-4 p-2 rounded text-center bg-green-900/50 text-green-400 border border-green-700";
+            } else {
+                msg.textContent = '❌ 目前没有此书';
+                msg.className = "mt-4 p-2 rounded text-center bg-red-900/50 text-red-400 border border-red-700";
+            }
+        }
+
+        // 2. 登录逻辑 (包含惩罚机制)
+        function checkPassword() {
+            const o = document.getElementById('pwdInput').value;
+            const errDisplay = document.getElementById('loginError');
+            const hintBox = document.getElementById('hintBox');
+
+            if (o === CORRECT_PWD) {
+                errDisplay.textContent = '密码正确';
+                errDisplay.className = 'mt-3 text-sm text-green-400 text-center';
+                setTimeout(() => showSection('admin'), 500);
+            } else {
+                attempts--;
+                if (attempts > 0) {
+                    errDisplay.textContent = `密码错误，你还有 ${attempts} 次机会`;
+                    // 只有错误时才显示提示词，还原代码逻辑
+                    hintBox.classList.remove('hidden'); 
+                } else {
+                    // 机会用光，触发惩罚
+                    triggerLockout();
+                }
+            }
+        }
+
+        // 禁用/惩罚逻辑 (time.sleep)
+        function triggerLockout() {
+            const overlay = document.getElementById('lockoutOverlay');
+            const countDisplay = document.getElementById('countdownDisplay');
+            const nextPenaltyDisplay = document.getElementById('nextPenalty');
+            
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            nextPenaltyDisplay.textContent = dad * 2; // 预告下一次时间
+
+            let timeLeft = dad;
+            countDisplay.textContent = timeLeft + "s";
+
+            const timer = setInterval(() => {
+                timeLeft--;
+                countDisplay.textContent = timeLeft + "s";
+                
+                if (timeLeft <= 0) {
+                    clearInterval(timer);
+                    overlay.classList.add('hidden');
+                    overlay.classList.remove('flex');
+                    
+                    // 惩罚结束，翻倍时间，重置回主页
+                    dad *= 2; 
+                    goHome();
+                    alert(`系统已恢复，但下次错误将锁定 ${dad} 秒！`);
+                }
+            }, 1000);
+        }
+
+        // 3. 管理员操作逻辑
+        function doAdmin(type) {
+            const msg = document.getElementById('adminMsg');
+            msg.textContent = '';
+
+            // 更改
+            if (type === 1) {
+                const m = document.getElementById('editOld').value;
+                const xxx = document.getElementById('editNew').value;
+                
+                if (books.includes(m)) {
+                    // 修复了Python代码中 mmm=xxx.index(m) 的逻辑问题
+                    // 原意应该是把 m 换成 xxx
+                    const index = books.indexOf(m);
+                    books[index] = xxx;
+                    msg.textContent = '修改成功';
+                    msg.classList.add('text-green-400');
+                } else {
+                    msg.textContent = '没有这本书';
+                    msg.className = "mt-3 text-center text-sm font-bold text-red-400";
+                }
+            }
+            // 增加
+            else if (type === 2) {
+                const bbb = document.getElementById('addName').value;
+                if(bbb) {
+                    books.push(bbb);
+                    msg.textContent = '添加成功';
+                    msg.className = "mt-3 text-center text-sm font-bold text-green-400";
+                } else {
+                    msg.textContent = '请输入书名';
+                }
+            }
+            // 删减
+            else if (type === 3) {
+                const rrr = document.getElementById('delName').value;
+                if (books.includes(rrr)) {
+                    const idx = books.indexOf(rrr);
+                    books.splice(idx, 1);
+                    msg.textContent = '删除成功';
+                    msg.className = "mt-3 text-center text-sm font-bold text-green-400";
+                } else {
+                    msg.textContent = '没有这本书';
+                    msg.className = "mt-3 text-center text-sm font-bold text-red-400";
+                }
+            }
+            
+            // 更新UI显示
+            elBooks.textContent = JSON.stringify(books);
+        }
+    </script>
+<script>window.parent.postMessage({ action: "ready" }, "*"); 
+ 
+window.console = new Proxy(console, {
+  get(target, prop) {
+    if (['log', 'warn', 'error'].includes(prop)) {
+      return new Proxy(target[prop], {
+        apply(fn, thisArg, args) {
+          fn.apply(thisArg, args);
+          window.parent.postMessage({ action: 'console', 
+            type: prop, 
+            args: args.map((arg) => {
+              try {
+                return JSON.stringify(arg).replace(/^["']|["']$/g, '');
+              } catch (e) {
+                return arg;
+              }
+            }) 
+          }, '*');
+        }
+      });
+    }
+    return target[prop];
+  }
+});
+</script></body>
+</html>
